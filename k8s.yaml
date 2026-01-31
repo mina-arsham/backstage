@@ -1,0 +1,129 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backstage-secrets
+  namespace: backstage
+type: Opaque
+stringData:
+  github-token: ghp_1234
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backstage-config
+  namespace: backstage
+data:
+  app-config.yaml: |
+    app:
+      title: Backstage POC
+      baseUrl: http://localhost:7007
+
+    organization:
+      name: My Company
+
+    backend:
+      baseUrl: http://localhost:7007
+      listen:
+        port: 7007
+      csp:
+        connect-src: ["'self'", 'http:', 'https:']
+      cors:
+        origin: http://localhost:7007
+        methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
+        credentials: true
+      database:
+        client: better-sqlite3
+        connection: ':memory:'
+      cache:
+        store: memory
+      reading:
+        allow:
+          - host: raw.githubusercontent.com
+          - host: github.com
+          - host: '*.githubusercontent.com'
+
+    integrations:
+      github:
+        - host: github.com
+          token: ${GITHUB_TOKEN}
+
+    auth:
+      environment: development
+      providers:
+        guest:
+          dangerouslyAllowOutsideDevelopment: true
+
+    catalog:
+      rules:
+        - allow: [Component, System, API, Resource, Location, Template]
+
+      locations:
+        - type: url
+          target: https://github.com/mina-arsham/backstage-templates/blob/main/terraform-project/iam-role/template.yaml
+          rules:
+            - allow: [Template]
+
+        - type: url
+          target: https://github.com/mina-arsham/backstage-templates/blob/main/terraform-project/aws-s3-provisioner/template.yaml
+          rules:
+            - allow: [Template]
+
+    scaffolder:
+      defaultAuthor:
+        name: Backstage Scaffolder
+        email: backstage@mycompany.com
+
+      defaultCommitMessage: "feat: bootstrap terraform iam role"
+
+    techdocs:
+      builder: 'local'
+      generator:
+        runIn: 'docker'
+      publisher:
+        type: 'local'
+
+    proxy: {}
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backstage
+  namespace: backstage
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backstage
+  template:
+    metadata:
+      labels:
+        app: backstage
+    spec:
+      containers:
+        - name: backstage
+          image: ghcr.io/backstage/backstage:latest
+          ports:
+            - containerPort: 7007
+          volumeMounts:
+            - name: config
+              mountPath: /app/app-config.yaml
+              subPath: app-config.yaml
+          env:
+            - name: NODE_ENV
+              value: development
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: backstage-secrets
+                  key: github-token
+          command:
+            - node
+            - packages/backend
+            - --config
+            - app-config.yaml
+      volumes:
+        - name: config
+          configMap:
+            name: backstage-config
